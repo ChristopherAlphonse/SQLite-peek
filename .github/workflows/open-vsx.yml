@@ -1,43 +1,55 @@
 name: Open VSX
 
 on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag to publish, such as v1.0.4
-        type: string
-        required: true
-  workflow_call:
-    inputs:
-      tag:
-        type: string
-        required: true
-    secrets:
-      OVSX_PAT:
-        required: true
+
+concurrency:
+  group: open-vsx
+  cancel-in-progress: false
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
+      - name: Compare Open VSX with the latest release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          status="$(curl -sS --retry 3 -o listing.json -w '%{http_code}' https://open-vsx.org/api/christopheralphonse/sqlite-peek)"
+          publish=false
+          if [ "$status" = 404 ]; then
+            echo "::warning::SQLite Peek is not live on Open VSX yet, so $tag was not published there."
+          elif [ "$status" != 200 ]; then
+            echo "::error::Open VSX answered with HTTP $status"
+            exit 1
+          elif [ "v$(jq -r .version listing.json)" = "$tag" ]; then
+            echo "::notice::Open VSX already has $tag."
+          else
+            publish=true
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.publish == 'true'
         with:
           node-version: 22
 
-      - name: Download the released VSIX
+      - name: Publish to Open VSX
+        if: steps.check.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern sqlite-peek.vsix
-
-      - name: Publish to Open VSX
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          TAG: ${{ steps.check.outputs.tag }}
         run: |
-          if ! curl -fsS -o /dev/null https://open-vsx.org/api/christopheralphonse; then
-            npx --yes ovsx@1.5.0 create-namespace christopheralphonse
-          fi
-          npx --yes ovsx@1.5.0 publish sqlite-peek.vsix --skip-duplicate
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern sqlite-peek.vsix
+          npx --yes ovsx@1.5.0 publish sqlite-peek.vsix --trusted-publishing --skip-duplicate

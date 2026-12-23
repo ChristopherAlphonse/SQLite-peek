@@ -57,9 +57,8 @@ The workflow:
 4. Commits `Release vX.Y.Z`, tags `vX.Y.Z`, and pushes both to `main`.
 5. Publishes to the Marketplace with Trusted Publishing (GitHub OIDC), so no token is stored.
 6. Creates a GitHub release with the VSIX attached.
-7. Publishes that VSIX to Open VSX through `open-vsx.yml`, using the `OVSX_PAT` repository secret.
 
-To publish an existing release to Open VSX: `gh workflow run open-vsx.yml -f tag=vX.Y.Z`.
+When it succeeds, `.github/workflows/open-vsx.yml` publishes the latest release's VSIX to Open VSX, also with Trusted Publishing. It skips with a warning while the extension is not live on Open VSX. To run it by hand: `gh workflow run open-vsx.yml`. The trusted publisher at https://open-vsx.org/user-settings/trusted-publishers must name owner `ChristopherAlphonse`, repository `SQLite-peek`, workflow `open-vsx.yml`.
 
 Write commit messages as they should read in the changelog. The run fails if the tag already exists, and only one release runs at a time.
 
