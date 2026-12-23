@@ -4,6 +4,7 @@ A free, read-only SQLite viewer for VS Code. Open any `.db`, `.sqlite`, `.sqlite
 
 - Browse tables and views with row counts, column types and primary keys
 - Page through rows 200 at a time
+- Click **Relations** to see tables as a graph joined by their foreign keys, then click a table to zoom into its ER diagram
 - Run SQL queries (⌘/Ctrl + Enter). Changes stay in memory; the file is never modified
 - Reloads automatically when the file changes on disk
 - Follows your VS Code theme
