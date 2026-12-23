@@ -2,6 +2,7 @@ const vscode = require("vscode");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const initSqlJs = require("sql.js/dist/sql-wasm.js");
+const { quoteIdent, readRelations } = require("./relations.js");
 
 const PAGE_SIZE = 200;
 const ICON_DB =
@@ -14,8 +15,6 @@ const loadSql = () => {
   });
   return sqlPromise;
 };
-
-const quoteIdent = (name) => `"${String(name).replaceAll('"', '""')}"`;
 
 const toCell = (v) => {
   if (v instanceof Uint8Array) return { blob: v.length };
@@ -141,6 +140,13 @@ class SqliteViewerProvider {
           ...rowsOf(last),
         });
       },
+      relations: ({ request }) => {
+        try {
+          post({ type: "relations", request, ...readRelations(doc.db) });
+        } catch (err) {
+          post({ type: "relations", request, error: `Could not read relationships: ${err?.message ?? err}` });
+        }
+      },
     };
 
     const subscriptions = [
@@ -165,7 +171,10 @@ class SqliteViewerProvider {
 
   html(webview, media) {
     const nonce = crypto.randomBytes(16).toString("base64");
-    const js = webview.asWebviewUri(vscode.Uri.joinPath(media, "viewer.js"));
+    const scripts = ["layout.js", "diagram.js", "viewer.js"]
+      .map((file) => webview.asWebviewUri(vscode.Uri.joinPath(media, file)))
+      .map((src) => `<script nonce="${nonce}" src="${src}"></script>`)
+      .join("\n");
     const css = webview.asWebviewUri(vscode.Uri.joinPath(media, "viewer.css"));
     return `<!DOCTYPE html>
 <html lang="en">
@@ -191,6 +200,7 @@ class SqliteViewerProvider {
     </div>
     <div class="actions">
       <button id="schemaBtn" class="ghost" hidden>Schema</button>
+      <button id="relationsBtn" class="ghost" aria-pressed="false">Relations</button>
       <button id="queryBtn" class="ghost">SQL</button>
     </div>
   </header>
@@ -202,13 +212,14 @@ class SqliteViewerProvider {
       <button id="run" class="primary">▶ Run</button>
     </div>
   </section>
+  <section id="relations" aria-label="Relations" hidden></section>
   <div id="gridwrap"><div id="grid"></div></div>
   <footer class="statusbar">
     <span id="status" class="muted"></span>
     <div id="pager" hidden><button id="prev" class="ghost icon" title="Previous page">‹</button><span id="pageinfo"></span><button id="next" class="ghost icon" title="Next page">›</button></div>
   </footer>
 </main>
-<script nonce="${nonce}" src="${js}"></script>
+${scripts}
 </body>
 </html>`;
   }

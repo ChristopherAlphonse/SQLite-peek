@@ -11,3 +11,8 @@ CLAUDE.md
 .codegraph/**
 .opencode/**
 opencode.jsonc
+.planning/**
+.claude/**
+.worktrees/**
+relations.test.js
+layout.test.js

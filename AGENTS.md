@@ -4,8 +4,12 @@ SQLite Peek: a read-only SQLite viewer for VS Code, published as `christopheralp
 
 ## Layout
 
-- `extension.js`: registers the `sqlitePeek.viewer` custom editor, loads the database with sql.js (WebAssembly), answers webview messages (`ready`, `page`, `schema`, `query`), and reloads when the file changes on disk.
+- `extension.js`: registers the `sqlitePeek.viewer` custom editor, loads the database with sql.js (WebAssembly), answers webview messages (`ready`, `page`, `schema`, `query`, `relations`), and reloads when the file changes on disk.
+- `relations.js`: reads tables and foreign keys, and chooses the crow's foot marks. Does not load `vscode`.
 - `media/viewer.js`, `media/viewer.css`: the webview UI. Plain DOM, no framework, no build step.
+- `media/layout.js`: positions for the relation graph and ER diagram. Does not touch the page.
+- `media/diagram.js`: draws the relation graph and ER diagram, and handles their input.
+- `relations.test.js`, `layout.test.js`: tests for Node's built-in runner. Not packaged.
 - `images/icon.png`: Marketplace icon, rendered from `images/icon.svg` (the SVG is not packaged).
 - `media/images/`: README screenshots. Not packaged; the Marketplace loads them from GitHub.
 
@@ -28,8 +32,9 @@ code --install-extension sqlite-peek.vsix --force
 Before calling a change done:
 
 ```sh
-node --check extension.js && node --check media/viewer.js
-npm run package                     # must print DONE and list ~14 files
+npm run check                       # syntax check of every source file
+npm test
+npm run package                     # must print DONE and list ~16 files
 ```
 
 ## Release

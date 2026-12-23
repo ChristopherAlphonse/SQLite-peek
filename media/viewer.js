@@ -12,6 +12,10 @@ let current = null;
 let tableList = [];
 let pageSize = 200;
 let showingQuery = false;
+let relationsState = "closed";
+let relationsRequest = 0;
+let relationsTable = null;
+let keepsError = false;
 
 const el = (tag, props = {}, children = []) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -114,9 +118,99 @@ const openTable = (table, offset = 0) => {
   vscode.setState({ table, offset });
 };
 
+const diagram = createDiagram($("relations"), {
+  onOpenRows: (name) => chooseTable(name),
+  onStatus: (text) => setStatus(text),
+  onView: ({ title, chips, table }) => {
+    relationsTable = table;
+    setTitle(title, chips.map((text) => chip(text)));
+    markActive(table);
+  },
+});
+
+const setRelations = (state) => {
+  relationsState = state;
+  const isOpen = state === "open";
+  $("relations").hidden = !isOpen;
+  $("gridwrap").hidden = isOpen;
+  $("relationsBtn").classList.toggle("on", state !== "closed");
+  $("relationsBtn").setAttribute("aria-pressed", String(state !== "closed"));
+  if (isOpen) {
+    $("pager").hidden = true;
+    $("schema").hidden = true;
+    $("schemaBtn").hidden = true;
+    $("schemaBtn").classList.remove("on");
+  }
+};
+
+const closeRelations = () => {
+  if (relationsState === "closed") return;
+  relationsRequest++;
+  if (relationsState === "open") {
+    diagram.hide();
+    $("grid").replaceChildren();
+  } else setStatus("");
+  setRelations("closed");
+};
+
+const chooseTable = (table, offset = 0) => {
+  const wasOpen = relationsState === "open";
+  if (wasOpen || keepsError) setStatus("");
+  keepsError = false;
+  closeRelations();
+  if (wasOpen) setTitle(table, []);
+  openTable(table, offset);
+};
+
+const returnToRows = () => {
+  const previous = tableList.some((t) => t.name === current?.table) ? current : null;
+  const table = previous?.table ?? tableList[0]?.name;
+  if (table) {
+    chooseTable(table, previous?.offset ?? 0);
+    return;
+  }
+  closeRelations();
+  setTitle($("file").textContent, []);
+};
+
+const requestRelations = () => {
+  relationsRequest++;
+  vscode.postMessage({ type: "relations", request: relationsRequest });
+};
+
+const toggleRelations = () => {
+  keepsError = false;
+  if (relationsState === "open") returnToRows();
+  else if (relationsState === "opening") closeRelations();
+  else {
+    setRelations("opening");
+    setStatus("Reading relationships…");
+    requestRelations();
+  }
+};
+
+const showRelations = ({ tables, relationships, error }) => {
+  if (error) {
+    if (relationsState === "open") returnToRows();
+    else closeRelations();
+    keepsError = true;
+    setStatus(error, true);
+    return;
+  }
+  if (relationsState === "open") {
+    diagram.update({ tables, relationships });
+    return;
+  }
+  setRelations("open");
+  setStatus("");
+  diagram.show({ tables, relationships }, current?.type === "table" ? current.table : null);
+};
+
 const runQuery = () => {
   const sql = $("sql").value.trim();
   if (!sql) return;
+  keepsError = false;
+  closeRelations();
   current = null;
   showingQuery = true;
   markActive(null);
@@ -147,13 +241,16 @@ const renderSidebar = () => {
         el("span", { className: "count", textContent: t.count == null ? "" : fmtNum(t.count) }),
       ]);
       item.dataset.name = t.name;
-      item.addEventListener("click", () => openTable(t.name));
+      item.addEventListener("click", () => {
+        if (relationsState === "open" && t.type === "table" && diagram.has(t.name)) diagram.choose(t.name);
+        else chooseTable(t.name);
+      });
       nodes.push(item);
     }
   }
   if (!tableList.length) nodes.push(el("div", { className: "muted small pad", textContent: "No tables in this database." }));
   $("tables").replaceChildren(...nodes);
-  markActive(current?.table);
+  markActive(relationsState === "open" ? relationsTable : current?.table);
 };
 
 $("run").addEventListener("click", runQuery);
@@ -163,7 +260,11 @@ $("sql").addEventListener("keydown", (e) => {
     runQuery();
   }
 });
-$("filter").addEventListener("input", renderSidebar);
+$("filter").addEventListener("input", () => {
+  renderSidebar();
+  diagram.setFilter($("filter").value.trim().toLowerCase());
+});
+$("relationsBtn").addEventListener("click", toggleRelations);
 $("queryBtn").addEventListener("click", () => {
   const bar = $("querybar");
   bar.hidden = !bar.hidden;
@@ -177,8 +278,8 @@ $("schemaBtn").addEventListener("click", () => {
   $("schema").hidden = !$("schema").hidden;
   $("schemaBtn").classList.toggle("on", !$("schema").hidden);
 });
-$("prev").addEventListener("click", () => current && openTable(current.table, Math.max(0, current.offset - pageSize)));
-$("next").addEventListener("click", () => current && openTable(current.table, current.offset + pageSize));
+$("prev").addEventListener("click", () => current && chooseTable(current.table, Math.max(0, current.offset - pageSize)));
+$("next").addEventListener("click", () => current && chooseTable(current.table, current.offset + pageSize));
 
 window.addEventListener("message", ({ data: msg }) => {
   switch (msg.type) {
@@ -188,6 +289,10 @@ window.addEventListener("message", ({ data: msg }) => {
       const nTables = msg.tables.filter((t) => t.type === "table").length;
       $("filemeta").textContent = `${fmtBytes(msg.bytes)} · ${nTables} table${nTables === 1 ? "" : "s"}`;
       renderSidebar();
+      if (relationsState === "open") {
+        requestRelations();
+        break;
+      }
       if (showingQuery) break;
       const saved = vscode.getState();
       const target = current?.table ?? saved?.table;
@@ -197,7 +302,7 @@ window.addEventListener("message", ({ data: msg }) => {
       break;
     }
     case "page": {
-      if (!current || current.table !== msg.table) return;
+      if (relationsState === "open" || !current || current.table !== msg.table) return;
       pageSize = msg.pageSize;
       renderGrid(msg.columns, msg.rows, msg.offset, msg.meta);
       setTitle(msg.table, [
@@ -210,14 +315,19 @@ window.addEventListener("message", ({ data: msg }) => {
       $("pageinfo").textContent = `${msg.rows.length ? fmtNum(msg.offset + 1) : 0}–${fmtNum(end)} of ${fmtNum(current.count)}`;
       $("prev").disabled = msg.offset === 0;
       $("next").disabled = msg.rows.length < msg.pageSize;
-      setStatus("");
+      if (!keepsError && relationsState === "closed") setStatus("");
       break;
     }
+    case "relations":
+      if (msg.request === relationsRequest && relationsState !== "closed") showRelations(msg);
+      break;
     case "schema":
+      if (relationsState === "open") return;
       $("schema").textContent = msg.sql;
       $("schemaBtn").hidden = !msg.sql;
       break;
     case "query":
+      if (relationsState === "open") return;
       renderGrid(msg.columns, msg.rows);
       if (msg.columns.length) setTitle("Query", [chip(`${fmtNum(msg.rows.length)} rows`), chip(`${msg.ms} ms`)]);
       setStatus(
@@ -225,7 +335,7 @@ window.addEventListener("message", ({ data: msg }) => {
       );
       break;
     case "reloaded":
-      setStatus("File changed on disk · reloaded");
+      if (!keepsError) setStatus("File changed on disk · reloaded");
       break;
     case "error":
       setStatus(msg.message, true);
