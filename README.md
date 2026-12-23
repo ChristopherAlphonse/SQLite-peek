@@ -9,6 +9,8 @@ A free, read-only SQLite viewer for VS Code. Open any `.db`, `.sqlite`, `.sqlite
 - Reloads automatically when the file changes on disk
 - Follows your VS Code theme
 
+![Viewing a table's ER diagram](media/images/relations.png)
+
 ![Browsing a table](media/images/browse.png)
 
 ![Running a SQL query](media/images/query.png)
