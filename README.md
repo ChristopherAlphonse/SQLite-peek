@@ -25,14 +25,6 @@ Install **SQLite Peek** from the VS Code Marketplace, or from the command line:
 code --install-extension christopheralphonse.sqlite-peek
 ```
 
-Or install a release build directly:
-
-```sh
-curl -fsSL -o /tmp/sqlite-peek.vsix \
-  https://github.com/ChristopherAlphonse/sqlite-viewer-local/releases/latest/download/sqlite-peek.vsix \
-  && code --install-extension /tmp/sqlite-peek.vsix --force
-```
-
 ## Limitations
 
 - The whole file is loaded into memory, so very large databases (multiple GB) may fail to open.
