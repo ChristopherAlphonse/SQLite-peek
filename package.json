@@ -7,7 +7,7 @@
     "color": "#0b3a7a",
     "theme": "dark"
   },
-  "version": "1.0.1",
+  "version": "1.0.4",
   "publisher": "christopheralphonse",
   "license": "MIT",
   "repository": {
@@ -60,12 +60,9 @@
     "sql.js": "^1.12.0"
   },
   "scripts": {
-    "test": "node --test relations.test.js layout.test.js",
-    "check": "node --check extension.js && node --check relations.js && node --check media/layout.js && node --check media/diagram.js && node --check media/viewer.js",
-    "package": "vsce package -o sqlite-peek.vsix",
-    "release": "gh workflow run publish.yml --ref main -f bump=patch && sleep 3 && gh run watch $(gh run list --workflow publish.yml --limit 1 --json databaseId -q '.[0].databaseId')",
-    "release:minor": "gh workflow run publish.yml --ref main -f bump=minor",
-    "release:major": "gh workflow run publish.yml --ref main -f bump=major"
+    "test": "node --test relations.test.js layout.test.js release.test.js",
+    "check": "node --check extension.js && node --check relations.js && node --check media/layout.js && node --check media/diagram.js && node --check media/viewer.js && node --check scripts/release.js",
+    "package": "vsce package -o sqlite-peek.vsix"
   },
   "keywords": [
     "sqlite",

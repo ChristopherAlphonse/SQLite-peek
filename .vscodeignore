@@ -16,3 +16,5 @@ opencode.jsonc
 .worktrees/**
 relations.test.js
 layout.test.js
+release.test.js
+scripts/**

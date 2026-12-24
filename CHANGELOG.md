@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.4
+
+- Show the ER diagram in the README
+- Remove the direct download steps from the README
+- Add a Relations view: a graph of tables that zooms into each table's ER diagram
+
+## 1.0.3
+
+- chore: exclude dev tooling from package
+
+## 1.0.2
+
+- ci: release on push to main and publish before tagging
+
 ## 1.0.1
 
 - feat: add AGENTS.md and CLAUDE.md for documentation; update .vscodeignore and README

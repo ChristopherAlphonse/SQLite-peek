@@ -1,6 +1,8 @@
 # AGENTS.md
 
-SQLite Peek: a read-only SQLite viewer for VS Code, published as `christopheralphonse.sqlite-peek`.
+SQLite Peek: a read-only SQLite viewer for VS Code, published as `christopheralphonse.sqlite-peek`. This file covers the code layout, the rules for changes, the checks to run, and how releases work.
+
+**Merging a `chore: release` pull request publishes to users.** See [Release](#release).
 
 ## Layout
 
@@ -9,7 +11,8 @@ SQLite Peek: a read-only SQLite viewer for VS Code, published as `christopheralp
 - `media/viewer.js`, `media/viewer.css`: the webview UI. Plain DOM, no framework, no build step.
 - `media/layout.js`: positions for the relation graph and ER diagram. Does not touch the page.
 - `media/diagram.js`: draws the relation graph and ER diagram, and handles their input.
-- `relations.test.js`, `layout.test.js`: tests for Node's built-in runner. Not packaged.
+- `scripts/release.js`: picks the next version and writes the changelog section. Not packaged.
+- `relations.test.js`, `layout.test.js`, `release.test.js`: tests for Node's built-in runner. Not packaged.
 - `images/icon.png`: Marketplace icon, rendered from `images/icon.svg` (the SVG is not packaged).
 - `media/images/`: README screenshots. Not packaged; the Marketplace loads them from GitHub.
 
@@ -34,34 +37,60 @@ Before calling a change done:
 ```sh
 npm run check                       # syntax check of every source file
 npm test
-npm run package                     # must print DONE and list ~16 files
+npm run package                     # must print DONE and list about 17 files
 ```
 
 ## Release
 
-Releases come from one GitHub Actions workflow, `.github/workflows/publish.yml`. Never bump the version, tag, or write the changelog by hand.
+GitHub Actions picks the version, writes the changelog, and publishes. Never bump the version, tag, or edit `CHANGELOG.md` by hand.
+
+### How a release happens
+
+Every push to `main` runs `.github/workflows/publish.yml`, named **Release** in GitHub. It does one of two things:
+
+1. **Proposes a release.** When the version in `package.json` already has a `v*` tag, the workflow computes the next version. If one is due, it opens or updates one `chore: release vX.Y.Z` pull request from `release/next`. That pull request updates `package.json`, `package-lock.json`, and `CHANGELOG.md`.
+2. **Publishes.** When the version has no tag, the release pull request was merged. The workflow runs the checks and tests, builds the VSIX, and publishes to the VS Code Marketplace. It then creates the tag and a GitHub release with the VSIX attached.
+
+If publishing fails, rerun the failed run or use **Actions → Release → Run workflow**.
+
+### How commit messages choose the version
+
+The workflow takes the highest bump from the commits since the last `v*` tag:
+
+| Commit prefix | Bump |
+| --- | --- |
+| `!` after the type (`feat!:`), or a `BREAKING CHANGE:` footer on a prefixed commit | major |
+| `feat` | minor |
+| `fix`, `perf`, `refactor`, `revert` | patch |
+| Any other prefix, or no prefix | none |
+
+Use a prefix from the table on every commit. Without one, a change does not propose a release, but its subject still appears in the next release's changelog. When you squash-merge, check that the final commit subject keeps the prefix.
+
+To see the version `main` would get, run `node scripts/release.js version`. Empty output means no release is due.
+
+### Repository setting the workflow needs
+
+Opening the release pull request requires **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
+
+### Open VSX
+
+`.github/workflows/open-vsx.yml` runs after each successful Release run and publishes the latest GitHub release's VSIX to Open VSX. It skips when Open VSX already has that version, and skips with a warning while the extension is not live there. To run it by hand:
 
 ```sh
-npm run release          # patch bump, then watches the run
-npm run release:minor
-npm run release:major
+gh workflow run open-vsx.yml
 ```
 
-Or **Actions → Release → Run workflow** on GitHub.
+### Publishing credentials
 
-The workflow:
+Both registries use Trusted Publishing through OpenID Connect (OIDC), so no token is stored. Each registry checks the repository and workflow file name. Renaming either one can break publishing until you update the matching entry:
 
-1. Bumps `version` in `package.json` and `package-lock.json`.
-2. Adds a `CHANGELOG.md` entry built from the commit messages since the last `v*` tag.
-3. Builds `sqlite-peek.vsix`.
-4. Commits `Release vX.Y.Z`, tags `vX.Y.Z`, and pushes both to `main`.
-5. Publishes to the Marketplace with Trusted Publishing (GitHub OIDC), so no token is stored.
-6. Creates a GitHub release with the VSIX attached.
+| Registry | Workflow | Settings |
+| --- | --- | --- |
+| VS Code Marketplace | `publish.yml` | [Marketplace trusted publishing](https://marketplace.visualstudio.com/manage/publishers/christopheralphonse/trustedpublishing) |
+| Open VSX | `open-vsx.yml` | [Open VSX trusted publishers](https://open-vsx.org/user-settings/trusted-publishers) |
 
-When it succeeds, `.github/workflows/open-vsx.yml` publishes the latest release's VSIX to Open VSX, also with Trusted Publishing. It skips with a warning while the extension is not live on Open VSX. To run it by hand: `gh workflow run open-vsx.yml`. The trusted publisher at https://open-vsx.org/user-settings/trusted-publishers must name owner `ChristopherAlphonse`, repository `SQLite-peek`, workflow `open-vsx.yml`.
+The owner is `ChristopherAlphonse` and the repository is `SQLite-peek`, renamed from `sqlite-viewer-local`.
 
-Write commit messages as they should read in the changelog. The run fails if the tag already exists, and only one release runs at a time.
+### Upload to the Marketplace by hand
 
-The Trusted Publishing policy on publisher `christopheralphonse` allows owner `ChristopherAlphonse`, repository `sqlite-viewer-local`, workflow `publish.yml`. Renaming the workflow file or the repo breaks publishing until the policy is updated at https://marketplace.visualstudio.com/manage/publishers/christopheralphonse/trustedpublishing.
-
-To upload by hand, use **New extension → Visual Studio Code** on the publisher page. The **Visual Studio** option fails with `Value cannot be null. Parameter name: v1`.
+On the publisher page, use **New extension → Visual Studio Code**. The **Visual Studio** option fails with `Value cannot be null. Parameter name: v1`.

@@ -3,29 +3,26 @@ name: Release
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", ".github/**", ".gitignore", ".codegraph/**", ".opencode/**"]
   workflow_dispatch:
-    inputs:
-      bump:
-        description: Version bump
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-        default: patch
 
 concurrency:
   group: release
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
+      pull-requests: write
       id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,66 +33,63 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: npm ci
-
-      - name: Next version from last v* tag
+      - name: Pick release or release PR
         id: version
         run: |
-          previous="$(git tag -l 'v*' --sort=-version:refname | head -n 1)"
-          version="$(node -e '
-            const [major, minor, patch] = process.argv[1].slice(1).split(".").map(Number);
-            const next = { major: [major + 1, 0, 0], minor: [major, minor + 1, 0], patch: [major, minor, patch + 1] };
-            console.log(next[process.argv[2]].join("."));
-          ' "$previous" "${{ inputs.bump || 'patch' }}")"
-          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            echo "Tag v$version already exists"
-            exit 1
+          current="$(node -p 'require("./package.json").version')"
+          if git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
+            next="$(node scripts/release.js version)"
+            echo "mode=pr" >> "$GITHUB_OUTPUT"
+            echo "number=$next" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "number=$current" >> "$GITHUB_OUTPUT"
           fi
-          echo "previous=$previous" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Write version and changelog
-        env:
-          PREVIOUS: ${{ steps.version.outputs.previous }}
-          VERSION: ${{ steps.version.outputs.version }}
+      - name: Close a stale release PR
+        if: steps.version.outputs.mode == 'release' || steps.version.outputs.number == ''
         run: |
-          npm version "$VERSION" --no-git-tag-version --allow-same-version
-          git log "$PREVIOUS"..HEAD --no-merges --pretty='- %s' | grep -v '^- Release v' > notes.md || true
-          [ -s notes.md ] || echo "- Maintenance release." > notes.md
-          node -e '
-            const fs = require("fs");
-            const { execFileSync } = require("child_process");
-            const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-            const released = git("for-each-ref", "refs/tags/v*", "--sort=-version:refname", "--format=%(objecttype) %(refname:short)")
-              .split("\n").filter((line) => line.startsWith("tag ")).map((line) => line.slice(4));
-            const entries = [`## ${process.env.VERSION}\n\n${fs.readFileSync("notes.md", "utf8").trim()}`];
-            for (const tag of released) entries.push(`## ${tag.slice(1)}\n\n${git("tag", "-l", "--format=%(contents:body)", tag)}`);
-            const history = fs.readFileSync("CHANGELOG.md", "utf8").replace(/^# Changelog\n+/, "");
-            fs.writeFileSync("CHANGELOG.md", `# Changelog\n\n${entries.join("\n\n")}\n\n${history}`);
-          '
+          for pr in $(gh pr list --head release/next --state open --json number --jq '.[].number'); do
+            gh pr close "$pr" --delete-branch --comment "Nothing is left to release at ${GITHUB_SHA::7}. The next releasable commit opens a new release PR."
+          done
 
-      - run: npm run package
-
-      - name: Tag release commit
+      - name: Open or update the release PR
+        if: steps.version.outputs.mode == 'pr' && steps.version.outputs.number != ''
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.version.outputs.number }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C release/next
+          npm version "$VERSION" --no-git-tag-version
+          node scripts/release.js changelog "$VERSION"
           git add package.json package-lock.json CHANGELOG.md
-          git commit -m "Release v$VERSION"
-          git tag -a "v$VERSION" -m "v$VERSION" -m "$(cat notes.md)"
+          git commit -m "chore: release v$VERSION"
+          git push --force origin release/next
+          title="chore: release v$VERSION"
+          body="Merging this publishes v$VERSION to the VS Code Marketplace, tags it and creates the GitHub release."
+          if [ "$(gh pr list --head release/next --state open --json number --jq length)" = 0 ]; then
+            gh pr create --base main --head release/next --title "$title" --body "$body"
+          else
+            gh pr edit release/next --title "$title" --body "$body"
+          fi
+
+      - name: Check, test and package
+        if: steps.version.outputs.mode == 'release'
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run package
 
       - name: Publish to VS Code Marketplace
-        run: npx vsce publish --oidc --packagePath sqlite-peek.vsix
+        if: steps.version.outputs.mode == 'release'
+        run: npx vsce publish --oidc --skip-duplicate --packagePath sqlite-peek.vsix
 
-      - name: Push release tag
+      - name: Create the tag and GitHub release
+        if: steps.version.outputs.mode == 'release'
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: git push origin "v$VERSION"
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: gh release create "v$VERSION" sqlite-peek.vsix --title "v$VERSION" --notes-file notes.md
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          awk -v head="## $VERSION" '$0 == head {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          gh release create "v$VERSION" sqlite-peek.vsix --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md
