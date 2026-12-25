@@ -12,11 +12,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ChristopherAlphonse/sqlite-viewer-local"
+    "url": "https://github.com/ChristopherAlphonse/SQLite-peek"
   },
-  "homepage": "https://github.com/ChristopherAlphonse/sqlite-viewer-local#readme",
+  "homepage": "https://github.com/ChristopherAlphonse/SQLite-peek#readme",
   "bugs": {
-    "url": "https://github.com/ChristopherAlphonse/sqlite-viewer-local/issues"
+    "url": "https://github.com/ChristopherAlphonse/SQLite-peek/issues"
   },
   "engines": {
     "vscode": "^1.90.0"
